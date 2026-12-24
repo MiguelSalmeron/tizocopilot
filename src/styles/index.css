@@ -1,0 +1,65 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import './theme.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    scrollbar-width: thin;
+    scrollbar-color: var(--input) transparent;
+  }
+  html {
+    @apply overflow-x-hidden;
+    accent-color: var(--primary);
+  }
+  body {
+    @apply min-h-svh w-full bg-background font-sans text-foreground antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display text-balance;
+  }
+  ::selection {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+  input,
+  textarea {
+    caret-color: var(--primary-ink);
+  }
+
+  /* El panel lateral de detalle no debe mover la página al abrirse */
+  body[data-scroll-locked] {
+    overflow: unset !important;
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* Evita el zoom automático al enfocar campos en móviles */
+  @media screen and (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+
+  /* Sin desplazamientos, pero se conservan los avisos que informan un estado:
+     los destellos de color al llegar o confirmar una orden y los indicadores de carga. */
+  @media (prefers-reduced-motion: reduce) {
+    *:not(.animate-llegada, .animate-destello, .animate-spin),
+    ::before,
+    ::after {
+      animation-duration: 1ms !important;
+      animation-delay: 0s !important;
+      animation-iteration-count: 1 !important;
+      transition: none !important;
+    }
+  }
+}

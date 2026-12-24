@@ -1,0 +1,208 @@
+/*
+ * Paleta tizo.
+ * Cada color de estado tiene tres roles:
+ *   --x       tono de marca: puntos, barras y rellenos
+ *   --x-soft  fondo suave para badges y avisos
+ *   --x-ink   texto legible (AA) sobre tarjeta y sobre su fondo suave
+ */
+:root {
+  color-scheme: light;
+  --radius: 0.625rem;
+
+  --background: #f8fafc;
+  --foreground: #0a0a0d;
+  --card: #ffffff;
+  --card-foreground: #0a0a0d;
+  --popover: #ffffff;
+  --popover-foreground: #0a0a0d;
+
+  --primary: #403dec;
+  --primary-hover: #3b35eb;
+  --primary-foreground: #ffffff;
+  --primary-soft: #ececfd;
+  --primary-ink: #403dec;
+
+  --secondary: #f1f4f9;
+  --secondary-foreground: #0a0a0d;
+  --muted: #f1f4f9;
+  --muted-foreground: #5b6170;
+  --accent: #f1f4f9;
+  --accent-foreground: #0a0a0d;
+  --border: #e4e8ef;
+  --input: #d3d9e3;
+  --ring: #403dec;
+
+  --success: #1ce783;
+  --success-soft: #e0fbed;
+  --success-ink: #0b7a43;
+  --warning: #f7971d;
+  --warning-soft: #fef0df;
+  --warning-ink: #8a4b00;
+  --danger: #ff3366;
+  --danger-soft: #ffe5ec;
+  --danger-ink: #be0f3c;
+  --neutral: #94a0b4;
+  --neutral-soft: #eef1f6;
+  --neutral-ink: #475569;
+  --destructive: #be0f3c;
+
+  --sidebar: #ffffff;
+  --sidebar-foreground: #3c414d;
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: #f1f4f9;
+  --sidebar-accent-foreground: #0a0a0d;
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  --elevation-card:
+    0 1px 2px rgb(10 10 13 / 0.04), 0 6px 20px -12px rgb(10 10 13 / 0.1);
+  --elevation-button: 0 1px 2px rgb(10 10 13 / 0.08);
+  --elevation-button-hover: 0 4px 12px -4px rgb(64 61 236 / 0.5);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #0a0a0d;
+  --foreground: #f5f6fa;
+  --card: #15151b;
+  --card-foreground: #f5f6fa;
+  --popover: #1c1c24;
+  --popover-foreground: #f5f6fa;
+
+  --primary-soft: #24234f;
+  --primary-ink: #aba9ff;
+
+  --secondary: #22222b;
+  --secondary-foreground: #f5f6fa;
+  --muted: #1e1e26;
+  --muted-foreground: #a3a7b5;
+  --accent: #24242e;
+  --accent-foreground: #f5f6fa;
+  --border: #292933;
+  --input: #3a3a47;
+  --ring: #8d8bff;
+
+  --success-soft: #123423;
+  --success-ink: #1ce783;
+  --warning-soft: #3a2915;
+  --warning-ink: #ffb457;
+  --danger-soft: #40192a;
+  --danger-ink: #ff8ca6;
+  --neutral: #7d8596;
+  --neutral-soft: #26262f;
+  --neutral-ink: #b4b9c6;
+  --destructive: #ff8ca6;
+
+  --sidebar: #101015;
+  --sidebar-foreground: #c6c9d4;
+  --sidebar-accent: #1e1e26;
+  --sidebar-accent-foreground: #f5f6fa;
+
+  --elevation-card: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+
+@theme inline {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Poppins', 'Inter', ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-card: var(--elevation-card);
+  --shadow-button: var(--elevation-button);
+  --shadow-button-hover: var(--elevation-button-hover);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-ink: var(--primary-ink);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-ink: var(--success-ink);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-ink: var(--warning-ink);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-ink: var(--danger-ink);
+  --color-neutral: var(--neutral);
+  --color-neutral-soft: var(--neutral-soft);
+  --color-neutral-ink: var(--neutral-ink);
+  --color-destructive: var(--destructive);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --animate-llegada: llegada 2200ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-sello: sello 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-entrada: entrada 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  --animate-destello: destello 1400ms ease-out both;
+
+  @keyframes entrada {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  /* Valor protegido: la tarjeta se enciende en #1ce783 y vuelve a su fondo. */
+  @keyframes destello {
+    0% {
+      opacity: 0;
+    }
+    15%,
+    40% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+
+  /* La incidencia recién llegada se tiñe de índigo y vuelve a su fondo. */
+  @keyframes llegada {
+    0%,
+    45% {
+      background-color: var(--primary-soft);
+      border-color: var(--primary);
+    }
+  }
+
+  @keyframes sello {
+    0% {
+      transform: scale(0.8);
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 55%, transparent);
+    }
+    100% {
+      transform: scale(1);
+      box-shadow: 0 0 0 8px transparent;
+    }
+  }
+}

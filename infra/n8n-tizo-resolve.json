@@ -1,0 +1,1353 @@
+{
+  "name": "Challenge tizo — Marcar incidencia resuelta",
+  "nodes": [
+    {
+      "id": "0f13915c-69ec-4242-af63-845bab79b13f",
+      "name": "Webhook tizo-resolve",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tizo-resolve",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "0ab1d581-0cc3-4590-88d9-7cfcbf15cf53"
+    },
+    {
+      "id": "5788ebc2-0ed3-459e-a973-67899d6c72f2",
+      "name": "Validar incident_id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const wh = $('Webhook tizo-resolve').first().json;\nconst body = wh.body ?? wh ?? {};\nconst rawId = body.incident_id ?? wh.query?.incident_id ?? '';\nconst incidentId = String(rawId).trim();\nconst uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\n\nconst rawActionType = body.action_type ? String(body.action_type).trim().toLowerCase() : 'legacy';\nconst allowedActionTypes = ['dispatch', 'order_outcome', 'legacy'];\n\nlet error = null;\nif (!incidentId) {\n  error = 'Falta \"incident_id\". Enviá un JSON { \"incident_id\": \"<uuid>\" }.';\n} else if (!uuidRe.test(incidentId)) {\n  error = 'El \"incident_id\" no tiene formato UUID válido.';\n} else if (!allowedActionTypes.includes(rawActionType)) {\n  error = 'action_type inválido. Usá \"dispatch\", \"order_outcome\" u omitilo para cierre legado.';\n}\n\nlet finalOrderStatus = null;\nif (!error && rawActionType === 'order_outcome') {\n  finalOrderStatus = String(body.final_order_status ?? '').trim().toLowerCase();\n  if (!['entregada', 'cancelada', 'reabierta'].includes(finalOrderStatus)) {\n    error = 'Para action_type \"order_outcome\", final_order_status debe ser \"entregada\", \"cancelada\" o \"reabierta\".';\n  }\n}\n\nlet sentMessage = null;\nlet compensationCost = 0;\nlet deliveryChannel = 'whatsapp_simulado';\nif (!error && rawActionType === 'dispatch') {\n  sentMessage = String(body.sent_message ?? '').trim();\n  if (!sentMessage) {\n    error = 'Para action_type \"dispatch\", falta \"sent_message\".';\n  }\n  const rawComp = body.compensation_cost ?? 0;\n  compensationCost = Number(rawComp);\n  if (!Number.isFinite(compensationCost) || compensationCost < 0) {\n    error = 'compensation_cost debe ser un número >= 0.';\n  } else {\n    compensationCost = Math.round(compensationCost * 100) / 100;\n  }\n  deliveryChannel = String(body.delivery_channel ?? 'whatsapp_simulado').trim() || 'whatsapp_simulado';\n}\n\nreturn [{\n  json: {\n    incident_id: incidentId,\n    action_type: rawActionType,\n    sent_message: sentMessage,\n    compensation_cost: compensationCost,\n    delivery_channel: deliveryChannel,\n    final_order_status: finalOrderStatus,\n    input_ok: error === null,\n    input_error: error,\n  }\n}];"
+      }
+    },
+    {
+      "id": "61f4cb77-6b67-48f0-b300-39021cf8fd4a",
+      "name": "¿incident_id válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.input_ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "53389197-b620-4bed-bf8b-a407cea5d7da",
+      "name": "Buscar incidencia",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "incidents",
+        "returnAll": false,
+        "limit": 1,
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.incident_id }}"
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "id": "1165e339-a969-42fc-a88c-57e9e31936b7",
+      "name": "Verificar si existe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const row = $input.first().json ?? {};\nconst req = $('Validar incident_id').first().json;\nconst found = Boolean(row.id) && String(row.id).toLowerCase() === String(req.incident_id).toLowerCase();\nreturn [{\n  json: {\n    ...req,\n    found,\n    order_id: found ? (row.order_id ?? null) : null,\n    previous_status: found ? (row.status ?? null) : null,\n    previous_verification_status: found ? (row.verification_status ?? 'en_espera') : null,\n  }\n}];"
+      }
+    },
+    {
+      "id": "016c0528-16fd-4c65-940d-b872ccdf3723",
+      "name": "¿Existe la incidencia?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1100,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.found }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "39ce81ac-4204-4631-bc08-df9e433b139a",
+      "name": "Marcar incidencia resuelta",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "incidents",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Verificar si existe').item.json.incident_id }}"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "resuelta"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "id": "b69dd5cb-c1ae-4304-b1d3-f50696db2762",
+      "name": "Responder resultado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1540,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, incident_id: $(\"Verificar si existe\").item.json.incident_id, status: \"resuelta\", previous_status: $(\"Verificar si existe\").item.json.previous_status } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "4f3aee93-9a1f-4a50-9eb3-03e4b862ddac",
+      "name": "Responder 404",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1320,
+        420
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"error\": \"No existe una incidencia con ese incident_id\", \"incident_id\": $json.incident_id } }}",
+        "options": {
+          "responseCode": 404
+        }
+      }
+    },
+    {
+      "id": "bfd07d3b-7aa5-417e-ae1b-cc38cb92b16f",
+      "name": "Responder 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        520
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"error\": $json.input_error, \"incident_id\": $json.incident_id || null } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "c22f747e-f5c2-4714-bce3-52d3d98d6277",
+      "name": "Sticky Note 41bcfeb1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "content": "## Marcar incidencia resuelta (tizo)\nPOST /webhook/tizo-resolve con { \"incident_id\": \"<uuid>\" }. Valida el UUID (400 si no es válido), busca la incidencia en incidents (404 si no existe), la marca como resuelta y responde { ok: true, incident_id, status: \"resuelta\" }. Al quedar resuelta, roi_summary suma su protected_value en valor_protegido.",
+        "width": 520,
+        "height": 200
+      }
+    },
+    {
+      "id": "7115698f-745e-4b70-a56a-2b1d2912f762",
+      "name": "Switch action_type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1300,
+        -100
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action_type }}",
+                    "rightValue": "dispatch",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "dispatch"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action_type }}",
+                    "rightValue": "order_outcome",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "order_outcome"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "0b60ce54-5297-4db9-bca9-01e06e8ce1a8",
+      "name": "Leer agent_actions",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1580,
+        -320
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "agent_actions",
+        "returnAll": true,
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "incident_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.incident_id }}"
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "id": "eada862e-638c-4961-a30f-dbd8f7136a49",
+      "name": "Preparar dispatch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        -320
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const req = $('Verificar si existe').first().json;\nconst actions = $input.all().map((item) => item.json).filter((a) => a && a.id);\nactions.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());\nconst latest = actions[0] ?? null;\n\nconst maxComp = Number(latest?.max_compensation_allowed ?? 0);\nconst compCost = Number(req.compensation_cost ?? 0);\n\nlet dispatchError = null;\nif (compCost < 0) {\n  dispatchError = 'compensation_cost no puede ser negativo.';\n} else if (maxComp > 0 && compCost > maxComp) {\n  dispatchError = `compensation_cost (${compCost}) supera el techo permitido (${maxComp}).`;\n}\n\nconst originalDraft = String(latest?.draft_reply ?? '').trim();\nconst sentMsg = String(req.sent_message ?? '').trim();\nconst draftEdited = originalDraft.length > 0 ? sentMsg !== originalDraft : true;\nconst sentAt = new Date().toISOString();\n\n// Guardia atómica de estado (Compare-and-Swap): solo se despacha desde nueva, en_proceso o reabierta.\nconst currentStatus = String(req.previous_status ?? '');\nconst dispatchableStatuses = ['nueva', 'en_proceso', 'reabierta'];\nconst alreadyProcessed = !dispatchableStatuses.includes(currentStatus);\n\nreturn [{\n  json: {\n    incident_id: req.incident_id,\n    dispatch_ok: dispatchError === null,\n    dispatch_error: dispatchError,\n    max_compensation_allowed: maxComp,\n    sent_message: sentMsg,\n    sent_at: sentAt,\n    draft_edited: draftEdited,\n    compensation_cost: compCost,\n    delivery_channel: req.delivery_channel,\n    status: 'atendida_en_verificacion',\n    verification_status: 'en_espera',\n    current_status: currentStatus,\n    already_processed: alreadyProcessed,\n  }\n}];"
+      }
+    },
+    {
+      "id": "fbc7ae08-c070-4ba6-bb1c-a50d2703a911",
+      "name": "¿Dispatch válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2040,
+        -320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.dispatch_ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "29964191-ca45-4eea-956c-796541dc8cd2",
+      "name": "Guardar evidencia dispatch",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2280,
+        -400
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "incidents",
+        "filterType": "string",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Preparar dispatch').item.json.incident_id }}"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "atendida_en_verificacion"
+            },
+            {
+              "fieldId": "verification_status",
+              "fieldValue": "en_espera"
+            },
+            {
+              "fieldId": "sent_message",
+              "fieldValue": "={{ $('Preparar dispatch').item.json.sent_message }}"
+            },
+            {
+              "fieldId": "sent_at",
+              "fieldValue": "={{ $('Preparar dispatch').item.json.sent_at }}"
+            },
+            {
+              "fieldId": "draft_edited",
+              "fieldValue": "={{ $('Preparar dispatch').item.json.draft_edited }}"
+            },
+            {
+              "fieldId": "compensation_cost",
+              "fieldValue": "={{ $('Preparar dispatch').item.json.compensation_cost }}"
+            },
+            {
+              "fieldId": "delivery_channel",
+              "fieldValue": "={{ $('Preparar dispatch').item.json.delivery_channel }}"
+            }
+          ]
+        },
+        "filterString": "id=eq.$1&status=in.(nueva,en_proceso,reabierta)",
+        "filterStringParameters": {
+          "values": [
+            {
+              "value": "={{ $('Preparar dispatch').item.json.incident_id }}"
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "id": "64da1685-9511-401d-a51c-046f546bf80d",
+      "name": "Responder dispatch",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2520,
+        -400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => { const d = $('Preparar dispatch').item.json; return { ok: true, action_type: 'dispatch', incident_id: d.incident_id, status: d.status, verification_status: d.verification_status, draft_edited: d.draft_edited, compensation_cost: d.compensation_cost, delivery_channel: d.delivery_channel, sent_at: d.sent_at }; })() }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "48607c5e-733f-4bab-a488-af2022cfc2de",
+      "name": "Responder 400 Dispatch",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2280,
+        -220
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, action_type: 'dispatch', error: $json.dispatch_error, incident_id: $json.incident_id, max_compensation_allowed: $json.max_compensation_allowed } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "0c5d8045-680e-4977-9787-ac33a1921c98",
+      "name": "Preparar order_outcome",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        40
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const req = $('Verificar si existe').first().json;\nconst finalStatus = req.final_order_status;\nconst verifiedAt = new Date().toISOString();\n\nlet nextIncidentStatus = 'resuelta';\nlet nextVerificationStatus = 'verificada_rescatada';\nlet nextOrderStatus = null;\n\nif (finalStatus === 'entregada') {\n  nextIncidentStatus = 'resuelta';\n  nextVerificationStatus = 'verificada_rescatada';\n  nextOrderStatus = 'entregada';\n} else if (finalStatus === 'cancelada') {\n  nextIncidentStatus = 'resuelta';\n  nextVerificationStatus = 'perdida_cancelada';\n  nextOrderStatus = 'cancelada';\n} else if (finalStatus === 'reabierta') {\n  nextIncidentStatus = 'reabierta';\n  nextVerificationStatus = 'reabierta';\n  nextOrderStatus = null;\n}\n\n// Guardia de idempotencia: si el mismo resultado ya quedó registrado, no se vuelve a escribir verified_at.\n// 'reabierta' siempre se permite.\nconst currentStatus = String(req.previous_status ?? '');\nconst currentVerification = String(req.previous_verification_status ?? '');\nconst alreadyProcessed = finalStatus !== 'reabierta'\n  && currentStatus === 'resuelta'\n  && currentVerification === nextVerificationStatus;\n\nreturn [{\n  json: {\n    incident_id: req.incident_id,\n    order_id: req.order_id,\n    final_order_status: finalStatus,\n    next_incident_status: nextIncidentStatus,\n    next_verification_status: nextVerificationStatus,\n    next_order_status: nextOrderStatus,\n    should_update_order: Boolean(req.order_id && nextOrderStatus),\n    verified_at: verifiedAt,\n    current_status: currentStatus,\n    current_verification_status: currentVerification,\n    already_processed: alreadyProcessed,\n  }\n}];"
+      }
+    },
+    {
+      "id": "48e3e358-9d4f-4810-bd3c-3c68540ad008",
+      "name": "¿Actualizar orden?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1820,
+        40
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.should_update_order }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2277250e-cbbd-42fc-98d4-8a447363c154",
+      "name": "Actualizar orden",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2060,
+        -40
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "orders",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Preparar order_outcome').item.json.order_id }}"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $('Preparar order_outcome').item.json.next_order_status }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "id": "6a29a4b3-0d36-4722-8e1c-c1f406b4bd66",
+      "name": "Actualizar incidencia outcome",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2300,
+        40
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "incidents",
+        "filterType": "string",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Preparar order_outcome').item.json.incident_id }}"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $('Preparar order_outcome').item.json.next_incident_status }}"
+            },
+            {
+              "fieldId": "verification_status",
+              "fieldValue": "={{ $('Preparar order_outcome').item.json.next_verification_status }}"
+            },
+            {
+              "fieldId": "verified_at",
+              "fieldValue": "={{ $('Preparar order_outcome').item.json.verified_at }}"
+            }
+          ]
+        },
+        "filterString": "={{ (() => { const f = $('Preparar order_outcome').item.json.final_order_status; if (f === 'entregada') return 'id=eq.$1&or=(status.neq.resuelta,verification_status.neq.verificada_rescatada)'; if (f === 'cancelada') return 'id=eq.$1&or=(status.neq.resuelta,verification_status.neq.perdida_cancelada)'; return 'id=eq.$1'; })() }}",
+        "filterStringParameters": {
+          "values": [
+            {
+              "value": "={{ $('Preparar order_outcome').item.json.incident_id }}"
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "id": "ac163260-7f09-47a6-900b-a5356b5a2a80",
+      "name": "Responder order_outcome",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2540,
+        40
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => { const o = $('Preparar order_outcome').item.json; return { ok: true, action_type: 'order_outcome', incident_id: o.incident_id, order_id: o.order_id, order_status: o.next_order_status, status: o.next_incident_status, verification_status: o.next_verification_status, verified_at: o.verified_at }; })() }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "e04372d9-2ad4-461a-a892-3ece83c12880",
+      "name": "¿Dispatch ya procesado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2160,
+        -520
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.already_processed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1dfdf44b-8c12-49f3-b0ed-405742672a1b",
+      "name": "Guardia CAS dispatch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2520,
+        -600
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const d = $('Preparar dispatch').first().json;\nconst rows = $input.all().map((i) => i.json).filter((r) => r && r.id && String(r.id).toLowerCase() === String(d.incident_id).toLowerCase());\nconst applied = rows.length > 0;\nreturn [{ json: { cas_applied: applied, incident_id: d.incident_id, current_status: applied ? d.current_status : 'atendida_en_verificacion', updated_row: applied ? rows[0] : null } }];"
+      }
+    },
+    {
+      "id": "d74a5455-a122-44dd-85be-5a998bf68aa0",
+      "name": "Verificar colisión dispatch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2520,
+        -760
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Relee el estado actual para reportar current_status real en el 409.\nconst d = $('Preparar dispatch').first().json;\nlet current = String(d.current_status ?? '');\nconst rows = $input.all().map((i) => i.json).filter((r) => r && r.id && String(r.id).toLowerCase() === String(d.incident_id).toLowerCase());\nif (rows.length > 0 && rows[0].status) current = String(rows[0].status);\nreturn [{ json: { incident_id: d.incident_id, current_status: current } }];"
+      }
+    },
+    {
+      "id": "ffb3cc4e-3416-4906-89fa-7d2a78326c3f",
+      "name": "Releer incidencia dispatch",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2400,
+        -760
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "incidents",
+        "returnAll": false,
+        "limit": 1,
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Preparar dispatch').item.json.incident_id }}"
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "id": "c0ff1cd2-6931-46dd-bd51-14543c6ceec1",
+      "name": "¿CAS dispatch aplicado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2740,
+        -600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.cas_applied }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "441edede-8a01-454a-9e56-5a694685eac6",
+      "name": "Responder 409 Dispatch",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2960,
+        -760
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => { const c = $('Verificar colisión dispatch').first().json; return { ok: false, already_processed: true, current_status: c.current_status, error: 'Esta incidencia ya fue despachada anteriormente.' }; })() }}",
+        "options": {
+          "responseCode": 409
+        }
+      }
+    },
+    {
+      "id": "e7bac6a6-779b-45b6-b3dc-48ec661415fc",
+      "name": "¿Outcome ya procesado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1700,
+        220
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.already_processed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f6d1fe6b-5911-48e4-80a3-a19726431a24",
+      "name": "Releer incidencia outcome",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2300,
+        260
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "incidents",
+        "returnAll": false,
+        "limit": 1,
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Preparar order_outcome').item.json.incident_id }}"
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "id": "f9426ccb-a4e9-4cf2-858b-1defb5c5adf0",
+      "name": "Verificar colisión outcome",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2520,
+        260
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const o = $('Preparar order_outcome').first().json;\nlet st = String(o.current_status ?? '');\nlet vs = String(o.current_verification_status ?? '');\nconst rows = $input.all().map((i) => i.json).filter((r) => r && r.id && String(r.id).toLowerCase() === String(o.incident_id).toLowerCase());\nif (rows.length > 0) { if (rows[0].status) st = String(rows[0].status); if (rows[0].verification_status) vs = String(rows[0].verification_status); }\nreturn [{ json: { incident_id: o.incident_id, current_status: st, verification_status: vs } }];"
+      }
+    },
+    {
+      "id": "9763f1fb-99ca-4500-9fbb-2888323fa01f",
+      "name": "Responder 409 Outcome",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2740,
+        260
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => { const c = $('Verificar colisión outcome').first().json; return { ok: false, already_processed: true, current_status: c.current_status, verification_status: c.verification_status, error: 'Este resultado de orden ya fue registrado anteriormente.' }; })() }}",
+        "options": {
+          "responseCode": 409
+        }
+      }
+    },
+    {
+      "id": "d5d848fd-d2d3-46ad-9e39-af9936afe77e",
+      "name": "Guardia CAS outcome",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        140
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const o = $('Preparar order_outcome').first().json;\nconst rows = $input.all().map((i) => i.json).filter((r) => r && r.id && String(r.id).toLowerCase() === String(o.incident_id).toLowerCase());\nreturn [{ json: { cas_applied: rows.length > 0, incident_id: o.incident_id } }];"
+      }
+    },
+    {
+      "id": "72d8e6ed-c171-4f09-8ce8-94395222b6d6",
+      "name": "¿CAS outcome aplicado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        140
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.cas_applied }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook tizo-resolve": {
+      "main": [
+        [
+          {
+            "node": "Validar incident_id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar incident_id": {
+      "main": [
+        [
+          {
+            "node": "¿incident_id válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿incident_id válido?": {
+      "main": [
+        [
+          {
+            "node": "Buscar incidencia",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar incidencia": {
+      "main": [
+        [
+          {
+            "node": "Verificar si existe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar si existe": {
+      "main": [
+        [
+          {
+            "node": "¿Existe la incidencia?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Existe la incidencia?": {
+      "main": [
+        [
+          {
+            "node": "Switch action_type",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 404",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar incidencia resuelta": {
+      "main": [
+        [
+          {
+            "node": "Responder resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch action_type": {
+      "main": [
+        [
+          {
+            "node": "Leer agent_actions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar order_outcome",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar incidencia resuelta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer agent_actions": {
+      "main": [
+        [
+          {
+            "node": "Preparar dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar dispatch": {
+      "main": [
+        [
+          {
+            "node": "¿Dispatch válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Dispatch válido?": {
+      "main": [
+        [
+          {
+            "node": "¿Dispatch ya procesado?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 400 Dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Actualizar orden?": {
+      "main": [
+        [
+          {
+            "node": "Actualizar orden",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Actualizar incidencia outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar orden": {
+      "main": [
+        [
+          {
+            "node": "Actualizar incidencia outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Dispatch ya procesado?": {
+      "main": [
+        [
+          {
+            "node": "Releer incidencia dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Guardar evidencia dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Releer incidencia dispatch": {
+      "main": [
+        [
+          {
+            "node": "Verificar colisión dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar colisión dispatch": {
+      "main": [
+        [
+          {
+            "node": "Responder 409 Dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar evidencia dispatch": {
+      "main": [
+        [
+          {
+            "node": "Guardia CAS dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardia CAS dispatch": {
+      "main": [
+        [
+          {
+            "node": "¿CAS dispatch aplicado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿CAS dispatch aplicado?": {
+      "main": [
+        [
+          {
+            "node": "Responder dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Releer incidencia dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar order_outcome": {
+      "main": [
+        [
+          {
+            "node": "¿Outcome ya procesado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Outcome ya procesado?": {
+      "main": [
+        [
+          {
+            "node": "Releer incidencia outcome",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Actualizar orden?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Releer incidencia outcome": {
+      "main": [
+        [
+          {
+            "node": "Verificar colisión outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar colisión outcome": {
+      "main": [
+        [
+          {
+            "node": "Responder 409 Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar incidencia outcome": {
+      "main": [
+        [
+          {
+            "node": "Guardia CAS outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardia CAS outcome": {
+      "main": [
+        [
+          {
+            "node": "¿CAS outcome aplicado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿CAS outcome aplicado?": {
+      "main": [
+        [
+          {
+            "node": "Responder order_outcome",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Releer incidencia outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "America/Managua",
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "exportedFrom": "n8n Cloud",
+    "workflowId": "gC9JqodF78MS87tR",
+    "versionExported": "7b3633f1-dc97-4578-be53-5e9db07f223e",
+    "note": "Versión publicada. Credenciales reemplazadas por marcadores; configurar en n8n al importar."
+  },
+  "nodeGroups": []
+}

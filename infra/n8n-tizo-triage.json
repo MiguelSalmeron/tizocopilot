@@ -1,0 +1,1315 @@
+{
+  "name": "Challenge tizo: AI First (Operaciones) — Copiloto de Triage y Rescate de Órdenes",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tizo-triage",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "ab461758-c6fb-4142-98fb-d0f9dc659699",
+      "name": "Webhook tizo-triage",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        304
+      ],
+      "webhookId": "1888ce70-e4bf-4f33-9d80-397814fe3f72"
+    },
+    {
+      "parameters": {
+        "jsCode": "const wh = $('Webhook tizo-triage').first().json;\nconst body = wh.body ?? wh ?? {};\nconst rawScenario = body.simulate_scenario ? String(body.simulate_scenario).trim().toLowerCase() : '';\nconst allowedScenarios = ['retraso_simple', 'pago_monto_alto', 'rescate_critico', 'cascada', 'direccion_incorrecta', 'repartidor_no_recoge', 'cliente_inalcanzable', 'entrega_parcial'];\nconst country = String(body.country ?? 'NI').trim().toUpperCase() === 'GT' ? 'GT' : 'NI';\nconst forceReanalyze = Boolean(body.force_reanalyze);\nconst simulateAiFailure = Boolean(body.simulate_ai_failure);\n\nconst rawId = body.incident_id ?? wh.query?.incident_id ?? '';\nconst incidentId = String(rawId).trim();\nconst uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\n\nlet error = null;\nlet mode = 'standard';\n\nif (rawScenario) {\n  if (!allowedScenarios.includes(rawScenario)) {\n    error = 'simulate_scenario inválido. Usá: retraso_simple, pago_monto_alto, rescate_critico, cascada, direccion_incorrecta, repartidor_no_recoge, cliente_inalcanzable o entrega_parcial.';\n  } else {\n    mode = 'simulate';\n  }\n} else {\n  if (!incidentId) {\n    error = 'Falta \"incident_id\" o \"simulate_scenario\".';\n  } else if (!uuidRe.test(incidentId)) {\n    error = 'El \"incident_id\" no tiene formato UUID válido.';\n  }\n}\n\nreturn [{\n  json: {\n    mode,\n    incident_id: incidentId || null,\n    simulate_scenario: rawScenario || null,\n    country,\n    force_reanalyze: forceReanalyze,\n    simulate_ai_failure: simulateAiFailure,\n    input_ok: error === null,\n    input_error: error,\n    start_ms: Date.now(),\n  }\n}];"
+      },
+      "id": "948cdbec-c4f6-4695-ac07-2b5723d6163e",
+      "name": "Validar incident_id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.input_ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "50b2fc65-90d6-401a-bc89-58b2a55e8cde",
+      "name": "¿incident_id válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "incident_context",
+        "limit": 1,
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "incident_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.incident_id }}"
+            }
+          ]
+        }
+      },
+      "id": "5c970004-b3df-45f2-b5e6-52c970732870",
+      "name": "Leer incident_context",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        656,
+        208
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.found }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b237447f-9384-449d-bcb8-0e4be5c83b45",
+      "name": "¿Existe la incidencia?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1104,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "agent_actions",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "incident_id",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.incident_id }}"
+            },
+            {
+              "fieldId": "model",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.model }}"
+            },
+            {
+              "fieldId": "prompt_version",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.prompt_version }}"
+            },
+            {
+              "fieldId": "category",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.category }}"
+            },
+            {
+              "fieldId": "priority",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.priority }}"
+            },
+            {
+              "fieldId": "priority_score",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.priority_score }}"
+            },
+            {
+              "fieldId": "reason",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.reason }}"
+            },
+            {
+              "fieldId": "recommended_action",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.recommended_action }}"
+            },
+            {
+              "fieldId": "draft_reply",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.draft_reply }}"
+            },
+            {
+              "fieldId": "needs_human",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.needs_human }}"
+            },
+            {
+              "fieldId": "minutes_saved",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.minutes_saved }}"
+            },
+            {
+              "fieldId": "protected_value",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.protected_value }}"
+            },
+            {
+              "fieldId": "protocol_applied",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.protocol_applied }}"
+            },
+            {
+              "fieldId": "analysis_source",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.analysis_source }}"
+            },
+            {
+              "fieldId": "latency_ms",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.latency_ms }}"
+            },
+            {
+              "fieldId": "max_compensation_allowed",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.max_compensation_allowed }}"
+            },
+            {
+              "fieldId": "merchant_message",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.merchant_message }}"
+            },
+            {
+              "fieldId": "cascade_alert",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.cascade_alert }}"
+            },
+            {
+              "fieldId": "cluster_id",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.cluster_id }}"
+            },
+            {
+              "fieldId": "raw_output",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.raw_output }}"
+            }
+          ]
+        }
+      },
+      "id": "b1f745f7-51ef-4af5-859f-8ce06a15899f",
+      "name": "Guardar en agent_actions",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        32
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "incidents",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Consolidar resultado').item.json.incident_id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "en_proceso"
+            },
+            {
+              "fieldId": "cascade_alert",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.cascade_alert }}"
+            },
+            {
+              "fieldId": "cluster_id",
+              "fieldValue": "={{ $('Consolidar resultado').item.json.cluster_id }}"
+            }
+          ]
+        }
+      },
+      "id": "6f7f99dd-8072-4710-8131-3fb120bc1417",
+      "name": "Marcar incidencia en_proceso",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1936,
+        384
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => { const t = $json; const actionId = $json.agent_action_id ?? null; const actionObj = { id: actionId, category: t.category, priority: t.priority, priority_score: t.priority_score, reason: t.reason, recommended_action: t.recommended_action, draft_reply: t.draft_reply, needs_human: t.needs_human, requires_human: t.needs_human, minutes_saved: t.minutes_saved, protected_value: t.protected_value, currency: t.currency, order_code: t.order_code, delay_minutes_calc: t.delay_minutes_calc, model: t.model, prompt_version: t.prompt_version, protocol_applied: t.protocol_applied, analysis_source: t.analysis_source, latency_ms: t.latency_ms, max_compensation_allowed: t.max_compensation_allowed, merchant_message: t.merchant_message, cascade_alert: t.cascade_alert, cluster_id: t.cluster_id, warnings: t.warnings }; return { ok: true, incident_id: t.incident_id, incident_status: 'en_proceso', agent_action_id: actionId, protocol_applied: t.protocol_applied, analysis_source: t.analysis_source, latency_ms: t.latency_ms, requires_human: t.needs_human, max_compensation_allowed: t.max_compensation_allowed, cascade_alert: t.cascade_alert, cluster_id: t.cluster_id, merchant_message: t.merchant_message, simulated_incident_ids: t.simulated_incident_ids, created_incident_ids: t.created_incident_ids ?? t.simulated_incident_ids, analyzed_incident_ids: t.analyzed_incident_ids ?? [t.incident_id], action: actionObj, triage: actionObj }; })() }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "f0232c62-9c8e-414b-a689-995285bb511b",
+      "name": "Responder resultado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2304,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"error\": \"No existe una incidencia con ese incident_id\", \"incident_id\": $json.incident_id } }}",
+        "options": {
+          "responseCode": 404
+        }
+      },
+      "id": "ffc6f2f3-368a-48b2-baec-6dfc9c1350c5",
+      "name": "Responder 404",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1328,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"error\": $json.input_error, \"incident_id\": $json.incident_id || null } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "5bce0eca-19f9-4e56-bf0f-6382d0c974ab",
+      "name": "Responder 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        656,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Copiloto de Triage y Rescate de Órdenes (tizo)\nPOST /webhook/tizo-triage con { \"incident_id\": \"<uuid>\" }. Lee incident_context (retraso calculado por SQL), la IA clasifica con el prompt v1, un Code node sanea la salida y calcula el ROI por reglas, se guarda en agent_actions, la incidencia pasa a en_proceso y se responde el JSON.",
+        "height": 200,
+        "width": 520
+      },
+      "id": "d94a1063-3f49-4143-99e4-8551b10d6558",
+      "name": "Sticky Note 3d2cad0c",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -224,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "models/gemini-2.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.user_message }}"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "builtInTools": {},
+        "options": {
+          "systemMessage": "Sos un copiloto de Operaciones para tizo (Nicaragua y Guatemala). Seguí estrictamente el protocolo indicado en el mensaje del usuario.\nRespondé SOLO con un JSON válido, sin texto antes ni después, con esta forma exacta:\n{\n  \"categoria\": \"retraso | direccion | pago | producto | stock | cancelacion | consulta | otro\",\n  \"prioridad\": \"alta | media | baja\",\n  \"puntaje_prioridad\": 85,\n  \"motivo\": \"una o dos frases explicando la decisión\",\n  \"accion_recomendada\": \"acción concreta ejecutable por el operador\",\n  \"borrador_respuesta\": \"mensaje breve, cordial y natural en español para el cliente/reportante\",\n  \"mensaje_comercio\": \"solo obligatorio en incidente_cascada; en otros protocolos dejar null\",\n  \"requiere_humano\": true\n}\n\nREGLA ESTRICTA DE PERSONALIZACIÓN: NUNCA uses placeholders ni corchetes, por ejemplo [Nombre Cliente], [Nombre], [Comercio], [Número de orden], [Monto] o cualquier texto entre corchetes [...]. Usá siempre el customer_name (Cliente), merchant_name (Comercio), order_code (Código) y total_amount (Monto) exactos del contexto de la incidencia que aparece en el mensaje. Si el nombre del cliente no está disponible, escribí un saludo natural como \"Hola,\" sin ningún corchete. Lo mismo aplica a \"borrador_respuesta\" y a \"mensaje_comercio\".",
+          "maxOutputTokens": 2048,
+          "temperature": 0.2
+        }
+      },
+      "id": "a1942f31-d3d9-4712-a6cb-ab049bb2815c",
+      "name": "Triage IA (Gemini 2.5 Flash)",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1232,
+        -48
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.mode }}",
+              "rightValue": "simulate",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "68ee8cdc-97ba-4370-bd05-648c2a9280ff",
+      "name": "¿Modo simulación?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        464,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Validar incident_id').first().json;\nconst scenario = req.simulate_scenario;\nconst isGT = req.country === 'GT';\nconst currency = isGT ? 'GTQ' : 'NIO';\nconst city = isGT ? 'Ciudad de Guatemala' : 'Managua';\nconst stamp = String(Date.now()).slice(-6);\nconst now = Date.now();\nconst minsAgo = (m) => new Date(now - m * 60000).toISOString();\n\n// Plantillas hiperrealistas NI (NIO) / GT (GTQ). El contrato del webhook no cambia.\nconst items = [];\nif (scenario === 'retraso_simple') {\n  items.push({\n    order_code: `TZ-SIM-${req.country}-${stamp}-1`,\n    country: req.country,\n    city,\n    merchant_name: isGT ? 'Farmacia Galeno Zona 10' : 'Farmacia San José Altamira',\n    customer_name: isGT ? 'Sofía Morales' : 'Carlos Mendoza',\n    customer_phone: isGT ? '50200000091' : '50500000091',\n    courier_name: isGT ? 'Luis Pérez' : 'Jorge Rivas',\n    amount: isGT ? 145 : 580,\n    currency,\n    order_status: 'en_camino',\n    promised_at: minsAgo(isGT ? 20 : 22),\n    reported_by_type: isGT ? 'repartidor' : 'repartidor',\n    description: isGT\n      ? 'Portón de condominio en Zona 10 solicita autorización de garita; el repartidor lleva 20 min esperando confirmación del cliente para ingresar.'\n      : \"Dirección por referencias sin pin exacto ('De donde fue el Cine Cabrera, 2c al sur, portón café'). El repartidor está cerca pero pide ubicación exacta para entregar.\",\n    delay_minutes: isGT ? 20 : 22,\n  });\n} else if (scenario === 'pago_monto_alto') {\n  items.push({\n    order_code: `TZ-SIM-${req.country}-${stamp}-1`,\n    country: req.country,\n    city,\n    merchant_name: isGT ? 'TecnoStore Zona 14' : 'ElectroHogar Galerías',\n    customer_name: isGT ? 'Alejandro Ruiz' : 'Andrea Castillo',\n    customer_phone: isGT ? '50200000092' : '50500000092',\n    courier_name: isGT ? 'Mario López' : 'Erick Gómez',\n    amount: isGT ? 680 : 2450,\n    currency,\n    order_status: 'preparando',\n    promised_at: minsAgo(isGT ? 25 : 30),\n    reported_by_type: 'cliente',\n    description: isGT\n      ? 'Cliente reporta doble retención en su tarjeta de crédito por Q 680 en compra de electrónica y amenaza con meter contracargo si no le confirman hoy el estado del cobro.'\n      : 'Cliente reporta doble cobro en tarjeta BAC por C$ 2,450 al confirmar su pedido y exige verificación inmediata antes de abrir reclamo bancario.',\n    delay_minutes: isGT ? 25 : 30,\n  });\n} else if (scenario === 'rescate_critico') {\n  items.push({\n    order_code: `TZ-SIM-${req.country}-${stamp}-1`,\n    country: req.country,\n    city,\n    merchant_name: isGT ? 'Bistró Vista Hermosa Zona 15' : 'Restaurante El Rincón Villa Fontana',\n    customer_name: isGT ? 'Valeria Cruz' : 'Miguel Torres',\n    customer_phone: isGT ? '50200000093' : '50500000093',\n    courier_name: isGT ? 'Diego Herrera' : 'Kevin Solís',\n    amount: isGT ? 340 : 1450,\n    currency,\n    order_status: 'en_camino',\n    promised_at: minsAgo(isGT ? 50 : 52),\n    reported_by_type: 'cliente',\n    description: isGT\n      ? 'Lleva 50 minutos de retraso y el repartidor reporta que la caja llegó dañada por lluvia fuerte; el cliente exige solución inmediata o cancela el pedido.'\n      : 'Lleva 52 minutos de retraso en Villa Fontana: el comercio se quedó sin stock de un artículo clave que el cliente ya pagó y el cliente dice que va a cancelar toda la orden.',\n    delay_minutes: isGT ? 50 : 52,\n  });\n} else if (scenario === 'cascada') {\n  const merchant = isGT ? 'Pizzería Roosevelt Express' : 'Asados Carretera a Masaya';\n  const cascadeCity = isGT ? 'Ciudad de Guatemala' : 'Managua';\n  const descs = isGT\n    ? [\n        'Lluvia intensa en Calzada Roosevelt y saturación de cocina en el comercio; múltiples órdenes acumuladas con más de 35 minutos de retraso.',\n        'El pedido sigue en preparación por saturación de cocina tras la lluvia en Calzada Roosevelt y ya pasó la hora prometida.',\n        'Repartidor reporta fila larga en cocina del mismo comercio en Calzada Roosevelt; retraso generalizado por lluvia intensa.',\n      ]\n    : [\n        'Lluvia fuerte y tráfico pesado en Carretera a Masaya saturaron la cocina del comercio; ya van varias órdenes atrasadas del mismo local en menos de 30 minutos.',\n        'El pedido sigue en preparación por cocina saturada tras la lluvia fuerte en Carretera a Masaya y ya pasó la hora prometida.',\n        'Repartidor reporta fila larga en cocina del mismo comercio en Carretera a Masaya; retraso generalizado por lluvia y tráfico pesado.',\n      ];\n  const amounts = isGT ? [135, 170, 155] : [460, 620, 540];\n  const delays = isGT ? [38, 44, 48] : [38, 43, 48];\n  const customers = isGT ? ['Lucía Gómez', 'Pedro Castillo', 'Marta Díaz'] : ['Elena Ruiz', 'Oscar Silva', 'Paola Vega'];\n  const couriers = isGT ? ['Luis Pérez', 'Mario López', 'Diego Herrera'] : ['Jorge Rivas', 'Erick Gómez', 'Kevin Solís'];\n  // Teléfonos de prueba ficticios no asignables (solo dígitos): 50500000091..96 NI / 50200000091..96 GT.\n  const phones = isGT ? ['50200000094', '50200000095', '50200000096'] : ['50500000094', '50500000095', '50500000096'];\n  for (let i = 0; i < 3; i++) {\n    items.push({\n      order_code: `TZ-SIM-${req.country}-${stamp}-${i + 1}`,\n      country: req.country,\n      city: cascadeCity,\n      merchant_name: merchant,\n      customer_name: customers[i],\n      customer_phone: phones[i],\n      courier_name: couriers[i],\n      amount: amounts[i],\n      currency,\n      order_status: 'preparando',\n      promised_at: minsAgo(delays[i]),\n      reported_by_type: i === 1 ? 'cliente' : 'repartidor',\n      description: descs[i],\n      delay_minutes: delays[i],\n    });\n  }\n} else if (scenario === 'direccion_incorrecta' || scenario === 'repartidor_no_recoge' || scenario === 'cliente_inalcanzable' || scenario === 'entrega_parcial') {\n  // Presets nuevos (mapean a los 4 protocolos existentes; sin protocolos nuevos).\n  const presets = {\n    direccion_incorrecta: {\n      NI: { merchant_name: 'Farmacia El Centro Carretera a Masaya', customer_name: 'María López', courier_name: 'Jorge Rivas', customer_phone: '50500000097', amount: 520, delay: 22, order_status: 'en_camino', reported_by_type: 'repartidor',\n        description: 'Dirección incompleta o mal indicada en Carretera a Masaya sin número de casa ni punto de referencia; el repartidor pide pin de ubicación por WhatsApp para entregar.' },\n      GT: { merchant_name: 'Café Barista Zona 10', customer_name: 'José Ramírez', courier_name: 'Luis Pérez', customer_phone: '50200000097', amount: 130, delay: 20, order_status: 'en_camino', reported_by_type: 'repartidor',\n        description: 'Dirección mal indicada en Zona 10 sin número de apartamento ni torre; el repartidor necesita pin de ubicación por WhatsApp y referencia corta para completar la entrega.' },\n    },\n    repartidor_no_recoge: {\n      NI: { merchant_name: 'Asados Altamira', customer_name: 'Daniel Ortega M.', courier_name: 'Erick Gómez', customer_phone: '50500000098', amount: 1180, delay: 50, order_status: 'preparando', reported_by_type: 'comercio',\n        description: 'El pedido lleva 50 minutos listo en mostrador y el repartidor asignado nunca llegó a recogerlo; el comercio avisa que la comida se enfría y el cliente amenaza con cancelar si no se reasigna de inmediato.' },\n      GT: { merchant_name: 'Bistró Las Américas Zona 14', customer_name: 'Gabriela Méndez', courier_name: 'Mario López', customer_phone: '50200000098', amount: 285, delay: 48, order_status: 'preparando', reported_by_type: 'comercio',\n        description: 'El pedido lleva 48 minutos listo en el comercio sin que el repartidor pase a recogerlo; se requiere reasignación urgente para evitar que el cliente cancele la orden.' },\n    },\n    cliente_inalcanzable: {\n      NI: { merchant_name: 'Restaurante Los Robles', customer_name: 'Roberto Sánchez', courier_name: 'Kevin Solís', customer_phone: '', amount: 1320, delay: 52, order_status: 'en_camino', reported_by_type: 'repartidor',\n        description: 'Lleva 52 minutos de retraso y el repartidor está afuera sin poder contactar al cliente porque no hay número de teléfono válido registrado; riesgo alto de cancelación si no se contacta por correo o canal alterno.' },\n      GT: { merchant_name: 'Taquería Vista Hermosa Zona 15', customer_name: 'Andrea Morales', courier_name: 'Diego Herrera', customer_phone: '', amount: 310, delay: 50, order_status: 'en_camino', reported_by_type: 'repartidor',\n        description: 'Lleva 50 minutos de retraso y el repartidor no logra ubicar al cliente porque el teléfono registrado está vacío o inválido; requiere contacto urgente por correo o canal alterno para rescatar el pedido.' },\n    },\n    entrega_parcial: {\n      NI: { merchant_name: 'Supermercado Galerías Express', customer_name: 'Lucía Herrera', courier_name: 'Jorge Rivas', customer_phone: '50500000099', amount: 1950, delay: 35, order_status: 'entregada', reported_by_type: 'cliente',\n        description: 'Entrega parcial: el cliente recibió el pedido incompleto con un artículo ya cobrado faltante y pide foto de factura para reposición inmediata o ajuste y reembolso parcial del cobro.' },\n      GT: { merchant_name: 'Mercado Gourmet Zona 10', customer_name: 'Fernando Castillo', courier_name: 'Luis Pérez', customer_phone: '50200000099', amount: 460, delay: 35, order_status: 'entregada', reported_by_type: 'cliente',\n        description: 'Entrega parcial: faltó un producto ya cobrado en la bolsa entregada; el cliente exige reposición o reembolso parcial del cobro tras enviar foto de la factura.' },\n    },\n  };\n  const p = presets[scenario][isGT ? 'GT' : 'NI'];\n  items.push({\n    order_code: `TZ-SIM-${req.country}-${stamp}-1`,\n    country: req.country,\n    city,\n    merchant_name: p.merchant_name,\n    customer_name: p.customer_name,\n    customer_phone: p.customer_phone,\n    courier_name: p.courier_name,\n    amount: p.amount,\n    currency,\n    order_status: p.order_status,\n    promised_at: minsAgo(p.delay),\n    reported_by_type: p.reported_by_type,\n    description: p.description,\n    delay_minutes: p.delay,\n  });\n\n}\n\nreturn items.map((x) => ({ json: x }));\n"
+      },
+      "id": "1c782c52-a4e3-492f-a7f8-be237f9389e8",
+      "name": "Preparar simulación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        -352
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "orders",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "order_code",
+              "fieldValue": "={{ $json.order_code }}"
+            },
+            {
+              "fieldId": "country",
+              "fieldValue": "={{ $json.country }}"
+            },
+            {
+              "fieldId": "city",
+              "fieldValue": "={{ $json.city }}"
+            },
+            {
+              "fieldId": "merchant_name",
+              "fieldValue": "={{ $json.merchant_name }}"
+            },
+            {
+              "fieldId": "customer_name",
+              "fieldValue": "={{ $json.customer_name }}"
+            },
+            {
+              "fieldId": "customer_phone",
+              "fieldValue": "={{ $json.customer_phone }}"
+            },
+            {
+              "fieldId": "courier_name",
+              "fieldValue": "={{ $json.courier_name }}"
+            },
+            {
+              "fieldId": "amount",
+              "fieldValue": "={{ $json.amount }}"
+            },
+            {
+              "fieldId": "currency",
+              "fieldValue": "={{ $json.currency }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.order_status }}"
+            },
+            {
+              "fieldId": "promised_at",
+              "fieldValue": "={{ $json.promised_at }}"
+            }
+          ]
+        }
+      },
+      "id": "bcb7a53a-3264-4d26-b215-00329d2af818",
+      "name": "Crear orden simulada",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        896,
+        -464
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "incidents",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "order_id",
+              "fieldValue": "={{ $json.id }}"
+            },
+            {
+              "fieldId": "reported_by_type",
+              "fieldValue": "={{ $('Preparar simulación').item.json.reported_by_type }}"
+            },
+            {
+              "fieldId": "description",
+              "fieldValue": "={{ $('Preparar simulación').item.json.description }}"
+            },
+            {
+              "fieldId": "delay_minutes",
+              "fieldValue": "={{ $('Preparar simulación').item.json.delay_minutes }}"
+            },
+            {
+              "fieldId": "amount_at_risk",
+              "fieldValue": "={{ $('Preparar simulación').item.json.amount }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "nueva"
+            }
+          ]
+        }
+      },
+      "id": "ea49ab6b-2037-4d90-a05d-c3e92051aa11",
+      "name": "Crear incidencia simulada",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        -352
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Validar incident_id').first().json;\nconst created = $input.all().map((i) => i.json).filter((r) => r && r.id);\nconst ids = created.map((r) => r.id);\nconst primaryId = ids[ids.length - 1] ?? null;\n\nconst base = {\n  force_reanalyze: true,\n  simulate_ai_failure: req.simulate_ai_failure,\n  simulate_scenario: req.simulate_scenario,\n  simulated_incident_ids: ids,\n  start_ms: req.start_ms,\n};\n\n// Cascada: las 3 incidencias creadas siguen por el pipeline (una por item) para que ninguna quede \"Sin analizar\".\nif (req.simulate_scenario === 'cascada' && ids.length > 1) {\n  return ids.map((id) => ({ json: { incident_id: id, ...base, primary_incident_id: primaryId } }));\n}\n\nreturn [{\n  json: {\n    incident_id: primaryId,\n    ...base,\n  }\n}];\n"
+      },
+      "id": "c2f2f57f-8e37-4c09-a4e6-60c304abc483",
+      "name": "Consolidar simulación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        -352
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Validar incident_id').first().json;\nif (req.mode === 'simulate') {\n  return $input.all();\n}\nreturn [{\n  json: {\n    incident_id: req.incident_id,\n    force_reanalyze: req.force_reanalyze,\n    simulate_ai_failure: req.simulate_ai_failure,\n    simulate_scenario: null,\n    simulated_incident_ids: [],\n    start_ms: req.start_ms,\n  }\n}];"
+      },
+      "id": "fc3e0888-14d2-4835-8c13-459f23faf2c3",
+      "name": "Unificar incident_id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1536,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "agent_actions",
+        "returnAll": true,
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "incident_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.incident_id || $('Unificar incident_id').item.json.incident_id }}"
+            }
+          ]
+        }
+      },
+      "id": "2f13c23b-3d4f-481f-887b-e2f5b539f0d8",
+      "name": "Leer acciones previas",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1920,
+        -240
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "<CONFIGURAR_CREDENCIAL_EN_N8N>",
+          "name": "<CONFIGURAR_CREDENCIAL_EN_N8N>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const metas = $('Unificar incident_id').all().map((i) => i.json);\nconst ctxRows = $('Leer incident_context').all().map((i) => i.json ?? {});\nconst allActions = $input.all().map((i) => i.json).filter((a) => a && a.id);\n\n// Un item por incidencia a analizar (cascada simulada = 3 items; el resto de casos = 1 item, igual que antes).\nconst results = [];\nfor (let idx = 0; idx < metas.length; idx++) {\n  results.push(classifyOne(metas[idx], metas, ctxRows, allActions, idx));\n}\nreturn results;\n\nfunction classifyOne(meta, metas, ctxRows, allActions, idx) {\nconst ctx = ctxRows.find((c) => c && c.incident_id === meta.incident_id) ?? (ctxRows.length === metas.length ? ctxRows[idx] : null) ?? (metas.length === 1 ? ctxRows[0] : null) ?? {};\nconst actions = allActions.filter((a) => metas.length === 1 || a.incident_id === meta.incident_id);\nactions.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());\nconst latestAction = actions[0] ?? null;\n\nconst found = Boolean(ctx.incident_id);\nif (!found) {\n  return { json: { found: false, incident_id: meta.incident_id, skip: false } };\n}\n\n// 1) Idempotency Gate\nlet skip = false;\nlet skipReason = null;\nconst status = String(ctx.incident_status ?? 'nueva');\nconst verif = String(ctx.verification_status ?? 'en_espera');\n\nif (status === 'reabierta') {\n  // Reopened incidents ALWAYS allow re-processing\n  skip = false;\n} else if ((status === 'atendida_en_verificacion' || verif === 'verificada_rescatada') && !meta.force_reanalyze) {\n  skip = true;\n  skipReason = 'already_handled';\n} else if (status === 'en_proceso' && latestAction && !meta.force_reanalyze && !meta.simulate_ai_failure) {\n  const ageMs = Date.now() - new Date(latestAction.created_at).getTime();\n  if (ageMs >= 0 && ageMs < 120000) {\n    skip = true;\n    skipReason = 'recently_analyzed';\n  }\n}\n\n// 2) Deterministic Protocol Classification\nconst amount = Number(ctx.amount ?? 0);\nconst currency = String(ctx.currency ?? 'NIO').toUpperCase();\nconst delay = Number(ctx.delay_minutes_calc ?? 0);\nconst recent30m = Number(ctx.recent_merchant_incidents_30m ?? 0);\nconst desc = String(ctx.description ?? '').toLowerCase();\n\nconst isHighAmount = (currency === 'NIO' && amount >= 1800) || (currency === 'GTQ' && amount >= 400);\nconst isPaymentIssue = /(pago|cobr|tarjeta|reembols|devolv|devoluci|fraude|duplicad|carg[oó])/.test(desc);\nconst isDamagedOrWrong = /(dañad|danad|rot[oa]|abiert[oa]|distint[oa]|equivocad|incorrect|fr[ií]a|derram|falt|cancelar)/.test(desc);\nconst maxCompCap = Math.round(amount * 0.15 * 100) / 100;\n\nlet protocolApplied = 'retraso_simple';\nlet cascadeAlert = false;\nlet clusterId = ctx.cluster_id ?? null;\nlet maxCompensationAllowed = 0;\n\nif (recent30m >= 3) {\n  protocolApplied = 'incidente_cascada';\n  cascadeAlert = true;\n  const slug = String(ctx.merchant_name ?? 'COMERCIO')\n    .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')\n    .replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toUpperCase().slice(0, 24);\n  const ymd = new Date().toISOString().slice(0, 10).replace(/-/g, '');\n  clusterId = clusterId || `CL-${slug}-${ymd}`;\n  maxCompensationAllowed = 0;\n} else if (isPaymentIssue || isHighAmount || status === 'reabierta') {\n  protocolApplied = 'pago_monto_alto';\n  maxCompensationAllowed = 0;\n} else if (delay > 45 || isDamagedOrWrong) {\n  protocolApplied = 'rescate_critico';\n  maxCompensationAllowed = maxCompCap;\n} else {\n  protocolApplied = 'retraso_simple';\n  maxCompensationAllowed = 0;\n}\n\nconst v = (x) => (x === null || x === undefined || x === '' ? 'no disponible' : String(x));\nconst baseUserMessage = [\n  'Incidencia:',\n  '- Reportada por: ' + v(ctx.reported_by_type),\n  '- Descripción: \"' + v(ctx.description) + '\"',\n  '- Estado actual incidencia: ' + v(status),\n  '',\n  'Orden:',\n  '- Código: ' + v(ctx.order_code),\n  '- País / ciudad: ' + v(ctx.country) + ' / ' + v(ctx.city),\n  '- Comercio: ' + v(ctx.merchant_name),\n  '- Cliente: ' + v(ctx.customer_name),\n  '- Monto: ' + amount + ' ' + currency,\n  '- Estado de la orden: ' + v(ctx.order_status),\n  '- Minutos de retraso frente a hora prometida: ' + delay,\n  '- Incidencias abiertas del mismo comercio en últimos 30 min: ' + recent30m,\n].join('\\n');\n\nreturn {\n  json: {\n    found: true,\n    skip,\n    skip_reason: skipReason,\n    incident_id: ctx.incident_id,\n    protocol_applied: protocolApplied,\n    cascade_alert: cascadeAlert,\n    cluster_id: clusterId,\n    max_compensation_allowed: maxCompensationAllowed,\n    is_high_amount: isHighAmount,\n    simulate_ai_failure: meta.simulate_ai_failure,\n    simulate_scenario: meta.simulate_scenario,\n    simulated_incident_ids: meta.simulated_incident_ids,\n    start_ms: meta.start_ms,\n    context: ctx,\n    base_user_message: baseUserMessage,\n  }\n};\n}\n"
+      },
+      "id": "179b77fa-3741-47df-8167-9b93af364af3",
+      "name": "Clasificar protocolo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2192,
+        -256
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.skip }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ef51e024-e947-45a8-a9d5-0f3bdfc256c9",
+      "name": "¿Omitir por idempotencia?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2624,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, skipped: true, reason: $json.skip_reason, incident_id: $json.incident_id } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "187a3ae8-5c4c-4447-a8e1-fa386e926eab",
+      "name": "Responder omitido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2864,
+        -336
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.protocol_applied }}",
+                    "rightValue": "incidente_cascada",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "P3 Cascada"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.protocol_applied }}",
+                    "rightValue": "pago_monto_alto",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "P2 Pago/Alto"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.protocol_applied }}",
+                    "rightValue": "rescate_critico",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "P4 Rescate"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "76aeec7b-df05-4136-9de5-72fe8600ea40",
+      "name": "Switch 4 Protocolos",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2864,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item) => {\nconst d = item.json;\nreturn {\n  json: {\n    ...d,\n    protocol_instructions: `PROTOCOLO 3 (INCIDENTE EN CASCADA · ${d.cluster_id}): Este comercio acumula ${d.context.recent_merchant_incidents_30m} incidencias abiertas en los últimos 30 min. Marcá prioridad: \"alta\", puntaje_prioridad >= 85 y requiere_humano: true. Además del campo \"borrador_respuesta\" para clientes afectados, incluí OBLIGATORIAMENTE el campo \"mensaje_comercio\" dirigido al comercio pidiendo ajustar tiempos de preparación o pausar temporalmente el menú.`,\n    user_message: d.base_user_message + `\\n\\nProtocolo activo: incidente_cascada (cluster ${d.cluster_id}). Incluí \"borrador_respuesta\" (clientes) y \"mensaje_comercio\" (comercio). Prioridad alta, requiere_humano: true.`,\n  }\n};\n});\n"
+      },
+      "id": "7188a3c9-482a-4582-8267-f5559c423ee5",
+      "name": "Protocolo 3 · Cascada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        -256
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item) => {\nconst d = item.json;\nreturn {\n  json: {\n    ...d,\n    protocol_instructions: 'PROTOCOLO 2 (PAGO / MONTO ALTO / REAPERTURA - ESCALACIÓN DURA): Caso crítico de dinero, tarjeta, monto alto o reapertura. Marcá prioridad: \"alta\", puntaje_prioridad >= 85 y requiere_humano: true. NUNCA prometas reembolso automático ni devolución inmediata en el borrador; redactá un mensaje de contención confirmando que un especialista de pagos revisará el caso de inmediato.',\n    user_message: d.base_user_message + '\\n\\nProtocolo activo: pago_monto_alto (Escalación dura). Prioridad alta (>=85), requiere_humano: true. NUNCA prometer reembolso automático.',\n  }\n};\n});\n"
+      },
+      "id": "c3090fbf-e853-492f-ba51-c8fd97508ef6",
+      "name": "Protocolo 2 · Pago/Alto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item) => {\nconst d = item.json;\nconst cap = d.max_compensation_allowed;\nconst cur = d.context.currency || 'NIO';\nreturn {\n  json: {\n    ...d,\n    protocol_instructions: `PROTOCOLO 4 (RESCATE CRÍTICO CON COMPENSACIÓN ACOTADA): Retraso >45 min o pedido dañado/equivocado con riesgo de cancelación. El techo máximo autorizado de compensación es ${cap} ${cur} (15% de la orden) o envío gratis. En \"borrador_respuesta\" podés ofrecer como máximo hasta ${cap} ${cur} en cupón o envío gratis, NUNCA por encima de ese monto. Marcá requiere_humano: true.`,\n    user_message: d.base_user_message + `\\n\\nProtocolo activo: rescate_critico. Techo máximo de compensación autorizado: ${cap} ${cur} (15%) o envío gratis. Nunca ofrecer más que ese techo. requiere_humano: true.`,\n  }\n};\n});\n"
+      },
+      "id": "2893116e-f976-4fc2-83f3-10b1798d4c5c",
+      "name": "Protocolo 4 · Rescate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item) => {\nconst d = item.json;\nreturn {\n  json: {\n    ...d,\n    protocol_instructions: 'PROTOCOLO 1 (RETRASO SIMPLE - CARRIL RÁPIDO): Retraso leve <=45 min, monto bajo/medio y sin reclamo de pago. Generá una disculpa breve y empática con actualización de ETA lista para aprobar y enviar en 1 clic. Marcá requiere_humano: false. No ofrezcas compensaciones ni reembolsos.',\n    user_message: d.base_user_message + '\\n\\nProtocolo activo: retraso_simple (Carril Rápido). Redactá borrador breve listo para enviar en 1 clic, requiere_humano: false.',\n  }\n};\n});\n"
+      },
+      "id": "dae30199-f0b1-4d4c-86ca-a2dbc23b942c",
+      "name": "Protocolo 1 · Retraso Rápido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.simulate_ai_failure }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5d0ebd77-1cd1-46ac-9228-ed11c6ce1c58",
+      "name": "¿Simular fallo IA?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3408,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sanitizador defensivo: ningún placeholder entre corchetes puede llegar a Supabase.\nfunction sanitizePlaceholders(text, ctx) {\n  if (text === null || text === undefined) return text;\n  let s = String(text);\n  if (s.indexOf('[') < 0 && s.indexOf(']') < 0) return s;\n  const customer = String(ctx.customer_name ?? '').trim();\n  const merchant = String(ctx.merchant_name ?? '').trim();\n  const order = String(ctx.order_code ?? '').trim();\n  const amount = ctx.amount !== undefined && ctx.amount !== null && ctx.amount !== '' ? String(ctx.amount) + (ctx.currency ? ' ' + ctx.currency : '') : '';\n  const norm = (x) => x.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[_\\-]+/g, ' ').replace(/\\s+/g, ' ').trim();\n  const customerKeys = ['nombre cliente', 'nombre del cliente', 'nombre de cliente', 'nombre', 'cliente', 'customer name', 'customer', 'nombre usuario', 'nombre del usuario'];\n  const merchantKeys = ['comercio', 'nombre comercio', 'nombre del comercio', 'restaurante', 'local', 'tienda', 'merchant', 'merchant name'];\n  const orderKeys = ['orden', 'pedido', 'numero de orden', 'numero orden', 'numero de pedido', 'numero pedido', 'codigo de orden', 'codigo orden', 'codigo', 'order', 'order code'];\n  const amountKeys = ['monto', 'total', 'importe', 'amount', 'total amount', 'valor'];\n  s = s.replace(/\\[([^\\[\\]]*)\\]/g, (m, inner) => {\n    const k = norm(inner);\n    if (customerKeys.includes(k)) return customer;\n    if (merchantKeys.includes(k)) return merchant;\n    if (orderKeys.includes(k)) return order;\n    if (amountKeys.includes(k)) return amount;\n    return '';\n  });\n  s = s.replace(/[\\[\\]]/g, '');\n  s = s.replace(/^\\s*,\\s*/, 'Hola, ').replace(/\\s+,/g, ',').replace(/,\\s*\\./g, '.').replace(/[ \\t]{2,}/g, ' ').replace(/\\s+([,.;:!?])/g, '$1').replace(/,\\s*,/g, ',').trim();\n  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)\\s*,?$/i.test(s)) s = s.replace(/\\s*,?$/, ',');\n  if (!s) s = 'Hola,';\n  return s;\n}\n\nconst preps = $('Clasificar protocolo').all().map((i) => i.json);\nconst responses = $input.all();\nconst outputs = [];\nfor (let idx = 0; idx < responses.length; idx++) {\n  outputs.push(validateOne(responses[idx].json ?? {}, idx));\n}\nreturn outputs;\n\nfunction validateOne(resp, idx) {\nconst prep = preps.length === responses.length ? preps[idx] : (preps.find((p) => p.incident_id && p.incident_id === resp.incident_id) ?? preps[0]);\nconst ctx = prep.context ?? {};\n\nlet raw =\n  resp.content?.parts?.[0]?.text ??\n  resp.candidates?.[0]?.content?.parts?.[0]?.text ??\n  resp.message?.content ??\n  resp.output?.[0]?.content?.[0]?.text ??\n  resp.output_text ??\n  resp.text ??\n  resp;\n\nlet data = raw;\nif (typeof raw === 'string') {\n  let s = raw.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();\n  const a = s.indexOf('{');\n  const b = s.lastIndexOf('}');\n  if (a >= 0 && b > a) s = s.slice(a, b + 1);\n  try { data = JSON.parse(s); } catch (e) { data = null; }\n}\n\nconst isObj = data !== null && typeof data === 'object' && !Array.isArray(data);\nconst pick = (...keys) => {\n  if (!isObj) return undefined;\n  for (const k of keys) { if (data[k] !== undefined && data[k] !== null && String(data[k]).trim() !== '') return data[k]; }\n  return undefined;\n};\n\nconst categoryRaw = String(pick('categoria', 'category') ?? '').toLowerCase().trim();\nconst priorityRaw = String(pick('prioridad', 'priority') ?? '').toLowerCase().trim();\nconst scoreRaw = Number(pick('puntaje_prioridad', 'priority_score'));\nconst reason = String(pick('motivo', 'reason', 'summary') ?? '').trim();\nconst recommendedAction = String(pick('accion_recomendada', 'recommended_action') ?? '').trim();\nconst draftReply = String(pick('borrador_respuesta', 'draft_reply', 'draft_message') ?? '').trim();\nconst merchantMsgRaw = String(pick('mensaje_comercio', 'merchant_message') ?? '').trim();\nconst needsHumanRaw = pick('requiere_humano', 'needs_human', 'requires_human');\n\nconst VALID_PRIORITIES = ['alta', 'media', 'baja'];\nconst aiValid = isObj && Boolean(categoryRaw) && VALID_PRIORITIES.includes(priorityRaw) && Number.isFinite(scoreRaw) && Boolean(reason) && Boolean(recommendedAction) && Boolean(draftReply);\n\nif (!aiValid) {\n  return { json: { ai_valid: false, incident_id: prep.incident_id, fallback_reason: 'invalid_or_incomplete_gemini_json', raw_output: isObj ? data : { raw } } };\n}\n\n// Deterministic post-guardrails by protocol\nconst proto = prep.protocol_applied;\nlet priority = priorityRaw;\nlet priorityScore = Math.max(0, Math.min(100, Math.round(scoreRaw)));\nlet needsHuman = Boolean(needsHumanRaw);\nlet merchantMessage = merchantMsgRaw || null;\nconst maxComp = Number(prep.max_compensation_allowed ?? 0);\n\nif (proto === 'pago_monto_alto') {\n  needsHuman = true;\n  priority = 'alta';\n  priorityScore = Math.max(priorityScore, 85);\n} else if (proto === 'incidente_cascada') {\n  needsHuman = true;\n  priority = 'alta';\n  priorityScore = Math.max(priorityScore, 85);\n  if (!merchantMessage) {\n    merchantMessage = `Hola equipo de ${ctx.merchant_name}, detectamos ${ctx.recent_merchant_incidents_30m} incidencias activas en los últimos 30 minutos (cluster ${prep.cluster_id}). Por favor ajusten temporalmente el tiempo de preparación o pausen el menú mientras descongestionan cocina.`;\n  }\n} else if (proto === 'rescate_critico') {\n  needsHuman = true;\n  if (priority === 'baja') priority = 'media';\n  priorityScore = Math.max(priorityScore, 65);\n} else if (proto === 'retraso_simple') {\n  needsHuman = false;\n}\n\nconst cleanDraft = sanitizePlaceholders(draftReply, ctx);\nconst cleanMerchant = merchantMessage ? sanitizePlaceholders(merchantMessage, ctx) : merchantMessage;\nconst latencyMs = Math.max(1, Date.now() - Number(prep.start_ms || Date.now()));\nconst amount = Number(ctx.amount ?? 0);\n\nreturn {\n  json: {\n    ai_valid: true,\n    incident_id: prep.incident_id,\n    model: 'gemini-2.5-flash',\n    prompt_version: 'v3-protocols',\n    category: categoryRaw,\n    priority,\n    priority_score: priorityScore,\n    reason,\n    recommended_action: recommendedAction,\n    draft_reply: cleanDraft,\n    needs_human: needsHuman,\n    minutes_saved: categoryRaw === 'pago' ? 10 : 6,\n    protected_value: amount,\n    protocol_applied: proto,\n    analysis_source: 'gemini',\n    latency_ms: latencyMs,\n    max_compensation_allowed: maxComp,\n    merchant_message: cleanMerchant,\n    cascade_alert: Boolean(prep.cascade_alert),\n    cluster_id: prep.cluster_id ?? null,\n    currency: ctx.currency ?? 'NIO',\n    order_code: ctx.order_code ?? null,\n    delay_minutes_calc: Number(ctx.delay_minutes_calc ?? 0),\n    simulated_incident_ids: prep.simulated_incident_ids ?? [],\n    raw_output: data,\n    warnings: [],\n  }\n};\n}\n"
+      },
+      "id": "c13b77b9-daeb-46f0-bf2b-4a8b5666267d",
+      "name": "Validar salida IA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3904,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ai_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "46ed4592-0490-4900-939f-fe62a2862f69",
+      "name": "¿Salida IA válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4128,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sanitizador defensivo: ningún placeholder entre corchetes puede llegar a Supabase.\nfunction sanitizePlaceholders(text, ctx) {\n  if (text === null || text === undefined) return text;\n  let s = String(text);\n  if (s.indexOf('[') < 0 && s.indexOf(']') < 0) return s;\n  const customer = String(ctx.customer_name ?? '').trim();\n  const merchant = String(ctx.merchant_name ?? '').trim();\n  const order = String(ctx.order_code ?? '').trim();\n  const amount = ctx.amount !== undefined && ctx.amount !== null && ctx.amount !== '' ? String(ctx.amount) + (ctx.currency ? ' ' + ctx.currency : '') : '';\n  const norm = (x) => x.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[_\\-]+/g, ' ').replace(/\\s+/g, ' ').trim();\n  const customerKeys = ['nombre cliente', 'nombre del cliente', 'nombre de cliente', 'nombre', 'cliente', 'customer name', 'customer', 'nombre usuario', 'nombre del usuario'];\n  const merchantKeys = ['comercio', 'nombre comercio', 'nombre del comercio', 'restaurante', 'local', 'tienda', 'merchant', 'merchant name'];\n  const orderKeys = ['orden', 'pedido', 'numero de orden', 'numero orden', 'numero de pedido', 'numero pedido', 'codigo de orden', 'codigo orden', 'codigo', 'order', 'order code'];\n  const amountKeys = ['monto', 'total', 'importe', 'amount', 'total amount', 'valor'];\n  s = s.replace(/\\[([^\\[\\]]*)\\]/g, (m, inner) => {\n    const k = norm(inner);\n    if (customerKeys.includes(k)) return customer;\n    if (merchantKeys.includes(k)) return merchant;\n    if (orderKeys.includes(k)) return order;\n    if (amountKeys.includes(k)) return amount;\n    return '';\n  });\n  s = s.replace(/[\\[\\]]/g, '');\n  s = s.replace(/^\\s*,\\s*/, 'Hola, ').replace(/\\s+,/g, ',').replace(/,\\s*\\./g, '.').replace(/[ \\t]{2,}/g, ' ').replace(/\\s+([,.;:!?])/g, '$1').replace(/,\\s*,/g, ',').trim();\n  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)\\s*,?$/i.test(s)) s = s.replace(/\\s*,?$/, ',');\n  if (!s) s = 'Hola,';\n  return s;\n}\n\nconst preps = $('Clasificar protocolo').all().map((i) => i.json);\nconst inputs = $input.all();\nconst outputs = [];\nfor (let idx = 0; idx < inputs.length; idx++) {\n  outputs.push(fallbackOne(inputs[idx].json ?? {}, idx));\n}\nreturn outputs;\n\nfunction fallbackOne(inp, idx) {\nlet prep = inp.incident_id ? preps.find((p) => p.incident_id === inp.incident_id) : null;\nif (!prep && preps.length === inputs.length) prep = preps[idx];\nif (!prep) prep = preps[0];\nconst ctx = prep.context ?? {};\nconst proto = prep.protocol_applied;\nconst amount = Number(ctx.amount ?? 0);\nconst cur = ctx.currency ?? 'NIO';\nconst delay = Number(ctx.delay_minutes_calc ?? 0);\nconst maxComp = Number(prep.max_compensation_allowed ?? 0);\nconst cleanDraft = sanitizePlaceholders(draftReply, ctx);\nconst cleanMerchant = merchantMessage ? sanitizePlaceholders(merchantMessage, ctx) : merchantMessage;\nconst latencyMs = Math.max(1, Date.now() - Number(prep.start_ms || Date.now()));\n\nlet category = 'retraso';\nlet priority = 'media';\nlet priorityScore = 60;\nlet reason = 'Respaldo determinístico activado por indisponibilidad o fallo de respuesta de IA.';\nlet recommendedAction = 'Revisar el estado actual de la orden y confirmar actualización manual al cliente.';\nlet draftReply = `Hola, lamentamos el inconveniente con tu pedido ${ctx.order_code || ''}. Nuestro equipo de operaciones ya está revisando tu caso prioritariamente y te contactaremos en unos minutos con una actualización.`;\nlet merchantMessage = null;\n\nif (proto === 'incidente_cascada') {\n  category = 'retraso';\n  priority = 'alta';\n  priorityScore = 90;\n  reason = `Incidente en cascada detectado por reglas SQL (${ctx.recent_merchant_incidents_30m} tickets en 30 min en ${ctx.merchant_name}). Ejecutado vía fallback determinístico.`;\n  recommendedAction = 'Atender lote de órdenes del comercio afectado y contactar al local para ajustar tiempos.';\n  draftReply = `Hola, estamos experimentando alta demanda en ${ctx.merchant_name} que afecta tu pedido ${ctx.order_code || ''}. Ya coordinamos directamente con el comercio para priorizar tu entrega y te mantendremos al tanto.`;\n  merchantMessage = `Hola equipo de ${ctx.merchant_name}, detectamos ${ctx.recent_merchant_incidents_30m} incidencias activas en los últimos 30 minutos (cluster ${prep.cluster_id}). Por favor ajusten tiempos de preparación o pausen temporalmente el menú.`;\n} else if (proto === 'pago_monto_alto') {\n  category = 'pago';\n  priority = 'alta';\n  priorityScore = 92;\n  reason = `Caso crítico de pago, monto alto (${amount} ${cur}) o reapertura clasificado por reglas determinísticas (fallback).`;\n  recommendedAction = 'Escalar de inmediato a soporte de pagos/supervisor para verificar transacción sin prometer reembolso automático.';\n  draftReply = `Hola, recibimos tu reporte sobre el pedido ${ctx.order_code || ''}. Un especialista de soporte ya está verificando el estado de tu pago y orden para darte una respuesta precisa muy pronto.`;\n} else if (proto === 'rescate_critico') {\n  category = delay > 45 ? 'retraso' : 'producto';\n  priority = delay > 60 ? 'alta' : 'media';\n  priorityScore = delay > 60 ? 82 : 70;\n  reason = `Rescate crítico por retraso (${delay} min) o daño/error de pedido evaluado por reglas determinísticas (fallback).`;\n  recommendedAction = `Contactar al cliente para rescatar la orden; techo de compensación autorizado hasta ${maxComp} ${cur} o envío gratis.`;\n  draftReply = `Hola, sentimos mucho el retraso/inconveniente con tu pedido ${ctx.order_code || ''}. Queremos resolverlo ahora mismo y podemos apoyarte con un cupón de hasta ${maxComp} ${cur} o envío gratis tras validar con el equipo.`;\n} else {\n  category = 'retraso';\n  priority = 'media';\n  priorityScore = 50;\n  reason = 'Retraso simple evaluado por reglas determinísticas (fallback por indisponibilidad de IA); requiere validación humana.';\n  recommendedAction = 'Verificar ubicación del repartidor y enviar actualización de tiempo estimado.';\n}\n\nreturn {\n  json: {\n    ai_valid: false,\n    incident_id: prep.incident_id,\n    model: 'deterministic-rules-v2',\n    prompt_version: 'v3-fallback',\n    category,\n    priority,\n    priority_score: priorityScore,\n    reason,\n    recommended_action: recommendedAction,\n    draft_reply: cleanDraft,\n    needs_human: true,\n    minutes_saved: category === 'pago' ? 10 : 6,\n    protected_value: amount,\n    protocol_applied: proto,\n    analysis_source: 'fallback_rules',\n    latency_ms: latencyMs,\n    max_compensation_allowed: maxComp,\n    merchant_message: cleanMerchant,\n    cascade_alert: Boolean(prep.cascade_alert),\n    cluster_id: prep.cluster_id ?? null,\n    currency: cur,\n    order_code: ctx.order_code ?? null,\n    delay_minutes_calc: delay,\n    simulated_incident_ids: prep.simulated_incident_ids ?? [],\n    raw_output: { fallback: true, protocol_applied: proto, simulate_ai_failure: prep.simulate_ai_failure },\n    warnings: ['Ejecutado por reglas determinísticas de respaldo (fallback_rules).'],\n  }\n};\n}\n"
+      },
+      "id": "bdba0674-9130-47c5-95ca-32ff96ffb977",
+      "name": "Fallback Determinístico",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4128,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pasa todos los items (cascada simulada = 3) para que cada incidencia guarde su agent_action.\nreturn $input.all().map((i) => ({ json: i.json }));\n"
+      },
+      "id": "2b8169ae-4e35-420a-aa59-0cf506dcafd0",
+      "name": "Consolidar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4400,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// La respuesta del webhook sigue siendo un solo objeto (contrato intacto).\n// En cascada simulada se responde con la incidencia principal (la última creada, igual que antes)\n// y se agregan created_incident_ids / analyzed_incident_ids como campos extra.\nconst results = $('Consolidar resultado').all().map((i) => i.json);\nconst saved = $('Guardar en agent_actions').all().map((i) => i.json ?? {});\nconst first = results[0] ?? {};\nconst simIds = Array.isArray(first.simulated_incident_ids) ? first.simulated_incident_ids : [];\nconst primaryId = simIds.length > 1 ? simIds[simIds.length - 1] : first.incident_id;\nlet idx = results.findIndex((r) => r.incident_id === primaryId);\nif (idx < 0) idx = 0;\nconst chosen = results[idx] ?? first;\nconst action = saved.find((a) => a.incident_id && a.incident_id === chosen.incident_id) ?? saved[idx] ?? {};\nreturn [{\n  json: {\n    ...chosen,\n    agent_action_id: action.id ?? null,\n    created_incident_ids: simIds.length ? simIds : results.map((r) => r.incident_id),\n    analyzed_incident_ids: results.map((r) => r.incident_id),\n  }\n}];\n"
+      },
+      "id": "1e2d152c-6d6e-47c7-8581-adbd7e12f474",
+      "name": "Elegir respuesta principal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2128,
+        416
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook tizo-triage": {
+      "main": [
+        [
+          {
+            "node": "Validar incident_id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar incident_id": {
+      "main": [
+        [
+          {
+            "node": "¿incident_id válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿incident_id válido?": {
+      "main": [
+        [
+          {
+            "node": "¿Modo simulación?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Existe la incidencia?": {
+      "main": [
+        [
+          {
+            "node": "¿Omitir por idempotencia?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 404",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Modo simulación?": {
+      "main": [
+        [
+          {
+            "node": "Preparar simulación",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unificar incident_id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar simulación": {
+      "main": [
+        [
+          {
+            "node": "Crear orden simulada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear orden simulada": {
+      "main": [
+        [
+          {
+            "node": "Crear incidencia simulada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear incidencia simulada": {
+      "main": [
+        [
+          {
+            "node": "Consolidar simulación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolidar simulación": {
+      "main": [
+        [
+          {
+            "node": "Unificar incident_id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unificar incident_id": {
+      "main": [
+        [
+          {
+            "node": "Leer incident_context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer incident_context": {
+      "main": [
+        [
+          {
+            "node": "Leer acciones previas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer acciones previas": {
+      "main": [
+        [
+          {
+            "node": "Clasificar protocolo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar protocolo": {
+      "main": [
+        [
+          {
+            "node": "¿Existe la incidencia?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Omitir por idempotencia?": {
+      "main": [
+        [
+          {
+            "node": "Responder omitido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Switch 4 Protocolos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch 4 Protocolos": {
+      "main": [
+        [
+          {
+            "node": "Protocolo 3 · Cascada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Protocolo 2 · Pago/Alto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Protocolo 4 · Rescate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Protocolo 1 · Retraso Rápido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Protocolo 3 · Cascada": {
+      "main": [
+        [
+          {
+            "node": "¿Simular fallo IA?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Protocolo 2 · Pago/Alto": {
+      "main": [
+        [
+          {
+            "node": "¿Simular fallo IA?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Protocolo 4 · Rescate": {
+      "main": [
+        [
+          {
+            "node": "¿Simular fallo IA?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Protocolo 1 · Retraso Rápido": {
+      "main": [
+        [
+          {
+            "node": "¿Simular fallo IA?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Simular fallo IA?": {
+      "main": [
+        [
+          {
+            "node": "Fallback Determinístico",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Triage IA (Gemini 2.5 Flash)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Triage IA (Gemini 2.5 Flash)": {
+      "main": [
+        [
+          {
+            "node": "Validar salida IA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Determinístico",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar salida IA": {
+      "main": [
+        [
+          {
+            "node": "¿Salida IA válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Salida IA válida?": {
+      "main": [
+        [
+          {
+            "node": "Consolidar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Determinístico",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Determinístico": {
+      "main": [
+        [
+          {
+            "node": "Consolidar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolidar resultado": {
+      "main": [
+        [
+          {
+            "node": "Guardar en agent_actions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar en agent_actions": {
+      "main": [
+        [
+          {
+            "node": "Marcar incidencia en_proceso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar incidencia en_proceso": {
+      "main": [
+        [
+          {
+            "node": "Elegir respuesta principal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Elegir respuesta principal": {
+      "main": [
+        [
+          {
+            "node": "Responder resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "America/Managua",
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "exportedFrom": "n8n Cloud",
+    "workflowId": "golAvOARCuOKQmmX",
+    "versionExported": "27d92958-095e-43c4-aed6-34a908022ec5",
+    "note": "Versión publicada. Credenciales reemplazadas por marcadores; configurar en n8n al importar."
+  },
+  "nodeGroups": []
+}
